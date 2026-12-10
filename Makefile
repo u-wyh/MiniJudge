@@ -4,9 +4,11 @@ CXXFLAGS = -std=c++17 -Wall -Wextra -O2 -Iinclude
 TARGET = minijudge
 SRC = src/main.cpp src/compiler.cpp src/runner.cpp src/comparator.cpp src/config_loader.cpp
 
+HEADERS = $(wildcard include/*.h)
+
 all: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) $(HEADERS)
 	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET)
 
 clean:
