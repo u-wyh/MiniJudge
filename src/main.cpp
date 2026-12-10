@@ -4,11 +4,61 @@
 #include "judge_config.h"
 #include "config_loader.h"
 
+#include <charconv>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <string>
 
 using namespace std;
+
+static bool countPairedTests(const filesystem::path& directory,
+                             size_t& count,
+                             string& errorMessage) {
+    enum CaseFile : unsigned { Input = 1, Answer = 2, Pair = Input | Answer };
+    map<int, unsigned> numberedFiles;
+    error_code error;
+
+    for (filesystem::directory_iterator it(directory, error), end;
+         !error && it != end; it.increment(error)) {
+        const auto extension = it->path().extension();
+        if (extension != ".in" && extension != ".out") {
+            continue;
+        }
+
+        const string stem = it->path().stem().string();
+        int caseId = 0;
+        auto parsed = from_chars(stem.data(), stem.data() + stem.size(), caseId);
+        if (parsed.ec != errc{} || parsed.ptr != stem.data() + stem.size()
+            || caseId <= 0 || to_string(caseId) != stem) {
+            continue;
+        }
+
+        if (!it->is_regular_file(error)) {
+            errorMessage = "Test data is not a regular file: " + it->path().string();
+            return false;
+        }
+        numberedFiles[caseId] |= extension == ".in" ? Input : Answer;
+    }
+    if (error) {
+        errorMessage = "Cannot read problem directory: " + error.message();
+        return false;
+    }
+
+    count = 0;
+    for (const auto& [caseId, files] : numberedFiles) {
+        if (static_cast<size_t>(caseId) != count + 1) {
+            errorMessage = "Missing test " + to_string(count + 1);
+            return false;
+        }
+        if (files != Pair) {
+            errorMessage = "Missing " + to_string(caseId) + (files == Input ? ".out" : ".in");
+            return false;
+        }
+        ++count;
+    }
+    return true;
+}
 
 int main(int argc, char* argv[]) {
     // 支持两种命令格式：
@@ -30,8 +80,19 @@ int main(int argc, char* argv[]) {
     string answerFile;
     string problemDir;
 
+    size_t caseCount = 0;
     if (multiCaseMode) {
         problemDir = argv[2];
+        string errorMessage;
+        if (!countPairedTests(problemDir, caseCount, errorMessage)) {
+            cout << "Result: CONFIG_ERROR" << endl;
+            cout << errorMessage << endl;
+            return 1;
+        }
+        if (caseCount == 0) {
+            cout << "Result: No test cases found" << endl;
+            return 0;
+        }
     } else {
         inputFile = argv[2];
         answerFile = argv[3];
@@ -111,20 +172,12 @@ int main(int argc, char* argv[]) {
     }
 
     // 多测试点模式
-    int caseId = 1;
     int totalTimeMs = 0;
-    bool hasCase = false;
     string finalResult = "AC";
 
-    while (true) {
+    for (size_t caseId = 1; caseId <= caseCount; ++caseId) {
         string caseInputFile = problemDir + "/" + to_string(caseId) + ".in";
         string caseAnswerFile = problemDir + "/" + to_string(caseId) + ".out";
-
-        if (!filesystem::exists(caseInputFile) || !filesystem::exists(caseAnswerFile)) {
-            break;
-        }
-
-        hasCase = true;
 
         int timeUsedMs = 0;
 
@@ -173,13 +226,6 @@ int main(int argc, char* argv[]) {
         }
 
         cout << " (" << timeUsedMs << " ms)" << endl;
-
-        caseId++;
-    }
-
-    if (!hasCase) {
-        cout << "Result: No test cases found" << endl;
-        return 0;
     }
 
     cout << "Final: " << finalResult << endl;
